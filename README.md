@@ -1,8 +1,10 @@
 # Ridgefall
 
-![make.fun](https://make.fun/badge/best-turn-based-tactics-game-20261213-1600.svg)
-![rank](https://make.fun/badge/best-turn-based-tactics-game-20261213-1600/asmauljp/ridgefall-tactics-game/rank.svg)
-![reward](https://make.fun/badge/best-turn-based-tactics-game-20261213-1600/asmauljp/ridgefall-tactics-game/reward.svg)
+[![make.fun](https://make.fun/badge/best-turn-based-tactics-game-20261213-1600.svg)](https://make.fun/bounty/best-turn-based-tactics-game-20261213-1600)
+[![rank](https://make.fun/badge/best-turn-based-tactics-game-20261213-1600/asmauljp/ridgefall-tactics-game/rank.svg)](https://make.fun/bounty/best-turn-based-tactics-game-20261213-1600/leaderboard)
+[![reward](https://make.fun/badge/best-turn-based-tactics-game-20261213-1600/asmauljp/ridgefall-tactics-game/reward.svg)](https://make.fun/bounty/best-turn-based-tactics-game-20261213-1600)
+
+Built for the [make.fun bounty](https://make.fun/bounty/best-turn-based-tactics-game-20261213-1600).
 
 **Ridgefall** is a turn-based tactics game: five defenders hold a mountain
 pass against raider bands across a three-map campaign — rout them at Ember
