@@ -31,18 +31,20 @@ export const COLORS = {
   playerLight: '#7db4f2',
   enemy: '#c94f42',
   enemyLight: '#f08a7a',
-  // Range overlays stay translucent enough that terrain, river and
-  // bridge read straight through them; the borders carry the meaning.
-  moveOverlay: 'rgba(64,140,255,0.20)',
-  moveBorder: 'rgba(150,205,255,0.95)',
-  attackOverlay: 'rgba(255,72,56,0.22)',
-  attackBorder: 'rgba(255,160,140,0.95)',
-  healOverlay: 'rgba(80,220,150,0.22)',
-  panelBgTop: '#232c42',
-  panelBgBottom: '#141a2a',
-  panelEdge: '#4a5878',
-  stripBgTop: '#1d2740',
-  stripBgBottom: '#11182a',
+  // Range overlays are saturated enough to read at contact-sheet size
+  // yet translucent enough that terrain, river and bridge show through;
+  // bright borders carry the meaning. Golden-hour dusk palette (v2):
+  // plum panels, warm gold trim, saturated team colors.
+  moveOverlay: 'rgba(46,150,255,0.34)',
+  moveBorder: 'rgba(165,220,255,0.95)',
+  attackOverlay: 'rgba(255,72,48,0.36)',
+  attackBorder: 'rgba(255,170,140,0.95)',
+  healOverlay: 'rgba(64,220,150,0.30)',
+  panelBgTop: '#2e2549',
+  panelBgBottom: '#1a142e',
+  panelEdge: '#e8b64c',
+  stripBgTop: '#2e2549',
+  stripBgBottom: '#1a142e',
   good: '#7fe0a8',
   bad: '#ff9a8a',
   muted: '#9fb0cc',
