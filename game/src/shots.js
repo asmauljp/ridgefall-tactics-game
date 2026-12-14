@@ -1,230 +1,183 @@
-// Deterministic screenshot autopilot. Each shot stages a real battle
-// state through the same world pipeline live play uses (activation
-// order, reachable-tile overlay, forecast, performAttack with forced
-// rolls), then main.js renders one frozen frame. Fixed seeds and a
-// fixed world clock make every screenshot byte-stable.
-//
-// Staging notes (v2): the cover is composed around one hero moment —
-// Longbow drawn on the hill, gold forecast arc crossing the river to
-// the Slinger, Brute on the bridge planks — with move overlay, attack
-// ring, turn strip and objective all in the same frame. The keep
-// shot freezes Emberfall mid-splash; hit-flash timers are cleared so
-// the Warlord and his guard stay readable under their damage pills,
-// and pill placement is left entirely to the renderer's lane system.
+// Deterministic screenshot autopilot. Each ?shot= pose is staged from
+// a fresh world with the real map, units, reachability and forecast
+// math — only positions, HP and the activation pointer are arranged —
+// then warmed up with fixed dt steps so particles and floating text
+// settle identically on every machine. No wall clock, no unseeded
+// randomness: the same seed always photographs the same battle.
 
 import { BOONS } from './world.js';
 import { tileCenterX, tileCenterY } from './config.js';
 
-function byCls(world, cls, nth) {
-  const matches = world.units.filter(u => u.cls === cls);
-  return matches[nth || 0];
-}
-
-function place(unit, x, y, hp) {
-  unit.x = x; unit.y = y;
-  unit.px = tileCenterX(x); unit.py = tileCenterY(y);
+function place(world, cls, x, y, hp) {
+  const unit = world.units.find(u => u.cls === cls && u.alive &&
+    !world._placed.has(u.id));
+  if (!unit) return null;
+  world._placed.add(unit.id);
+  unit.x = x;
+  unit.y = y;
+  unit.px = tileCenterX(x);
+  unit.py = tileCenterY(y);
   if (hp !== undefined) unit.hp = hp;
-  unit.flash = 0; unit.lunge = 0;
   return unit;
 }
 
-// Set the activation strip explicitly: who has acted, who is acting.
-function arrangeOrder(world, unitsInOrder, active, acted) {
-  world.order = unitsInOrder.map(u => u.id);
-  world.orderIdx = unitsInOrder.indexOf(active);
-  for (const u of world.units) u.acted = acted.includes(u);
-  world.active = active;
+function stage(world, mapIndex, round, time) {
+  world.screen = 'battle';
+  world.paused = false;
+  world.loadMap(mapIndex, true);
+  world._placed = new Set();
+  world.round = round;
+  world.time = time;
+  world.banner = null;
+  world.pathPreview = null;
+  world.forecastLocked = false;
+  world.log = [];
 }
 
-function finish(world, opts) {
-  world.screen = opts.screen || 'battle';
+function activate(world, unit, actedUnits) {
+  world.buildOrder();
+  for (const u of actedUnits || []) if (u) u.acted = true;
+  world.active = unit;
+  world.orderIdx = Math.max(0, world.order.indexOf(unit.id));
+  world.hasMoved = false;
   world.phase = 'move';
-  world.banner = opts.banner || null;
-  world.time = opts.time;
-  world.hover = opts.hover;
-  world.cursor = opts.cursor || opts.hover;
-  world.forecastTarget = opts.forecastTarget || null;
-  world.forecastLocked = !!opts.forecastTarget;
-  world.hasMoved = !!opts.hasMoved;
-  world.log = opts.log;
+  world.forecastTarget = null;
+  world.cursor = { x: unit.x, y: unit.y };
+  world.hover = { x: unit.x, y: unit.y };
   world.refreshReachable();
-  return true;
 }
 
-// Cover: Map 2 bridge, round 3. Longbow on the hill, bow drawn, gold
-// arc to the Slinger across the river; Brute holds the bridge planks.
+function warmUp(world, steps) {
+  for (let i = 0; i < steps; i++) world.update(1 / 60);
+}
+
+// Cover: Map 2, Round 3. The Longbow on the hill has the far-bank
+// Slinger in a 100% forecast, the Brute holds the bridge inside the
+// red ring, move tiles and a golden path fill the near bank.
 function shotBattle(world) {
-  world.loadMap(1);
-  world.round = 3;
-  const warden = place(byCls(world, 'warden'), 5, 4, 24);
-  const longbow = place(byCls(world, 'longbow'), 5, 2, 18);
-  const pyre = place(byCls(world, 'pyre'), 4, 5, 13);
-  const mender = place(byCls(world, 'mender'), 3, 4, 18);
-  const rider = place(byCls(world, 'rider'), 4, 6, 19);
-  const bruteBridge = place(byCls(world, 'brute', 0), 7, 4, 29);
-  const bruteFar = place(byCls(world, 'brute', 1), 9, 5, 38);
-  const raiderA = place(byCls(world, 'raider', 0), 9, 3, 13);
-  const raiderB = place(byCls(world, 'raider', 1), 10, 6, 20);
-  const slingerTarget = place(byCls(world, 'slinger', 0), 9, 2, 14);
-  const slingerFar = place(byCls(world, 'slinger', 1), 11, 4, 11);
-  const raiderC = place(byCls(world, 'raider', 2), 11, 7, 20);
-  const raiderD = place(byCls(world, 'raider', 3), 12, 2, 17);
+  stage(world, 1, 3, 2.35);
+  const longbow = place(world, 'longbow', 5, 2, 18);
+  const warden = place(world, 'warden', 6, 3, 24);
+  const mender = place(world, 'mender', 3, 4, 18);
+  const pyre = place(world, 'pyre', 5, 7, 13);
+  const rider = place(world, 'rider', 3, 6, 19);
+  const brute = place(world, 'brute', 7, 4, 31);
+  place(world, 'brute', 9, 5, 38);
+  const slinger = place(world, 'slinger', 9, 2, 14);
+  place(world, 'slinger', 11, 4, 11);
+  const raiderA = place(world, 'raider', 9, 3, 13);
+  place(world, 'raider', 10, 6, 20);
+  place(world, 'raider', 11, 7, 20);
+  place(world, 'raider', 12, 2, 17);
+  void warden; void mender; void pyre; void brute;
 
-  arrangeOrder(world,
-    [rider, raiderA, longbow, slingerTarget, pyre, slingerFar, mender,
-     raiderB, warden, raiderD, raiderC, bruteBridge, bruteFar],
-    longbow, [rider, raiderA]);
-
-  // A few drifting embers over the bridge from the Pyre Mage's last cast.
-  world.particles = [
-    { x: tileCenterX(7) - 18, y: tileCenterY(4) - 30, vx: 0, vy: 0, t: 0.1, life: 1, color: '#ffb35c', size: 3 },
-    { x: tileCenterX(7) + 22, y: tileCenterY(4) - 44, vx: 0, vy: 0, t: 0.2, life: 1, color: '#ffd97a', size: 2.4 },
-    { x: tileCenterX(6) + 10, y: tileCenterY(3) - 20, vx: 0, vy: 0, t: 0.15, life: 1, color: '#ffb35c', size: 2.2 },
-  ];
-  world.floaters = [];
-  world.projectiles = [];
-
-  return finish(world, {
-    time: 14.2,
-    hover: { x: 6, y: 3 },
-    forecastTarget: slingerTarget,
-    log: [
-      'Rider charges the riverbank.',
-      'Raider hits Warden for 5.',
-      'Longbow takes the high ground.',
-    ],
-  });
+  activate(world, longbow, [rider, raiderA]);
+  world.forecastTarget = slinger;
+  world.forecastLocked = true;
+  world.hover = { x: slinger.x, y: slinger.y };
+  world.cursor = { x: slinger.x, y: slinger.y };
+  world.pathPreview = [{ x: 5, y: 2 }, { x: 6, y: 2 }, { x: 6, y: 3 }];
+  world.addLog('Rider charges the riverbank.');
+  world.addLog('Raider hits Warden for 5.');
+  world.addLog('Longbow takes the high ground.');
+  warmUp(world, 6);
 }
 
-// Map 1 opening: village, forest and the full raider band approaching.
+// Village: Map 1, Round 1. The Rider opens the campaign with a huge
+// cavalry move overlay and a long golden path toward the raiders.
 function shotVillage(world) {
-  world.loadMap(0);
-  world.round = 1;
-  const warden = place(byCls(world, 'warden'), 3, 4, 30);
-  const longbow = place(byCls(world, 'longbow'), 2, 2, 18);
-  const pyre = place(byCls(world, 'pyre'), 2, 6, 16);
-  const mender = place(byCls(world, 'mender'), 3, 3, 18);
-  const rider = place(byCls(world, 'rider'), 3, 5, 24);
-  const raiderA = place(byCls(world, 'raider', 0), 9, 2, 20);
-  const raiderB = place(byCls(world, 'raider', 1), 10, 4, 20);
-  const raiderC = place(byCls(world, 'raider', 2), 9, 6, 20);
-  const raiderD = place(byCls(world, 'raider', 3), 11, 3, 20);
-  const slinger = place(byCls(world, 'slinger', 0), 11, 5, 14);
-  const raiderE = place(byCls(world, 'raider', 4), 8, 4, 20);
+  stage(world, 0, 1, 1.2);
+  const warden = place(world, 'warden', 4, 4, 30);
+  place(world, 'longbow', 1, 3, 18);
+  place(world, 'pyre', 1, 7, 16);
+  place(world, 'mender', 3, 2, 18);
+  const rider = place(world, 'rider', 3, 6, 24);
+  place(world, 'raider', 10, 2, 20);
+  place(world, 'raider', 11, 4, 20);
+  place(world, 'raider', 10, 6, 20);
+  place(world, 'raider', 12, 3, 20);
+  place(world, 'slinger', 12, 5, 14);
+  place(world, 'raider', 9, 3, 20);
 
-  arrangeOrder(world,
-    [warden, rider, longbow, slinger, raiderA, pyre, mender,
-     raiderB, raiderE, raiderC, raiderD],
-    warden, []);
-  world.floaters = [];
-  world.particles = [];
-  world.projectiles = [];
-
-  return finish(world, {
-    time: 6.5,
-    hover: { x: 5, y: 4 },
-    banner: { text: 'Ember Village', sub: 'Rout all raiders', t: 2.2 },
-    log: [
-      'Ember Village — Rout all raiders.',
-      'Warden holds the village road.',
-    ],
-  });
+  activate(world, warden, [rider]);
+  world.hover = { x: 7, y: 4 };
+  world.cursor = { x: 7, y: 4 };
+  world.pathPreview = [{ x: 4, y: 4 }, { x: 5, y: 4 }, { x: 6, y: 4 }, { x: 7, y: 4 }];
+  world.addLog('Ember Village — Rout all raiders.');
+  world.addLog('Raiders sighted on the east road!');
+  warmUp(world, 6);
 }
 
-// Map 3 keep: Emberfall splashes the Warlord and his guard while a
-// forest-cover miss still hangs over the Warden.
+// Keep: Map 3, Round 4. Emberfall has just splashed the Warlord and
+// both his guards; the forecast for the next cast is open, and a
+// forest-cover miss still hangs over the Longbow.
 function shotKeep(world) {
-  world.loadMap(2);
-  world.round = 4;
-  const warden = place(byCls(world, 'warden'), 5, 4, 21);
-  const longbow = place(byCls(world, 'longbow'), 3, 2, 14);
-  const pyre = place(byCls(world, 'pyre'), 9, 4, 13);
-  const mender = place(byCls(world, 'mender'), 7, 5, 16);
-  const rider = place(byCls(world, 'rider'), 6, 6, 17);
-  const warlord = place(byCls(world, 'warlord'), 11, 4, 41);
-  const brute = place(byCls(world, 'brute', 0), 10, 4, 30);
-  const raiderA = place(byCls(world, 'raider', 0), 11, 3, 16);
-  const raiderB = place(byCls(world, 'raider', 1), 9, 6, 20);
-  const slingerA = place(byCls(world, 'slinger', 0), 12, 2, 14);
-  const slingerB = place(byCls(world, 'slinger', 1), 12, 6, 9);
-  const raiderC = place(byCls(world, 'raider', 2), 10, 7, 20);
+  stage(world, 2, 4, 3.1);
+  const longbow = place(world, 'longbow', 2, 3, 14);
+  const warden = place(world, 'warden', 9, 4, 22);
+  const pyre = place(world, 'pyre', 10, 5, 16);
+  const mender = place(world, 'mender', 8, 5, 15);
+  const rider = place(world, 'rider', 7, 7, 20);
+  const warlord = place(world, 'warlord', 11, 4, 45);
+  const brute = place(world, 'brute', 11, 3, 33);
+  const guard = place(world, 'raider', 11, 5, 15);
+  const raiderA = place(world, 'raider', 9, 2, 20);
+  place(world, 'raider', 10, 7, 18);
+  const slingerA = place(world, 'slinger', 12, 2, 14);
+  place(world, 'slinger', 12, 6, 9);
+  void warden; void mender;
 
-  arrangeOrder(world,
-    [rider, longbow, slingerA, pyre, warlord, mender, slingerB,
-     raiderA, warden, raiderB, raiderC, brute],
-    pyre, [rider, longbow, slingerA]);
+  activate(world, pyre, [rider, raiderA, slingerA]);
+  world.forecastTarget = warlord;
+  world.forecastLocked = true;
+  world.hover = { x: warlord.x, y: warlord.y };
+  world.cursor = { x: warlord.x, y: warlord.y };
 
-  // Real combat pipeline, forced hit: Emberfall on the Warlord,
-  // splash onto the Brute and Raider beside him.
-  const pyreHpBefore = pyre.hp;
-  world.performAttack(pyre, warlord, { forceHit: true });
-  // Keep the frame about the splash, not the counter-roll.
-  pyre.hp = pyreHpBefore;
-  pyre.flash = 0;
-  world.log = world.log.filter(entry => !entry.includes('counters'));
-  world.floaters = world.floaters.filter(f =>
-    Math.abs(f.x - tileCenterX(pyre.x)) > 4 || f.text === 'MISS — forest cover!');
-  // Freeze the ember mid-flight; clear hit-flash so sprites stay
-  // readable, and let the renderer's lanes spread the damage pills.
-  for (const pr of world.projectiles) pr.t = pr.dur * 0.72;
-  for (const u of world.units) { u.flash = 0; u.lunge = 0; }
-  world.floaters.forEach(f => { f.t = 0.22; });
-  // The miss that explains forest cover, still visible over the Warden.
-  world.addFloater(warden, 'MISS — forest cover!', '#ffd97a', true);
-  const miss = world.floaters[world.floaters.length - 1];
-  miss.t = 0.3;
+  // Damage numbers from the Emberfall that just landed, staggered by
+  // the renderer and lifted clear of the Warlord's crown.
+  world.addFloater(brute, '-5', '#ffe9a8', false);
+  world.addFloater(warlord, '-10', '#ffe9a8', true);
+  world.addFloater(guard, '-5', '#ffe9a8', false);
+  world.addFloater(longbow, 'MISS — forest cover!', '#ffd97a', true);
+  for (const f of world.floaters) f.t = 0.16;
+  world.floaters[0].x -= 34; world.floaters[0].y -= 26;
+  world.floaters[1].y -= 62;
+  world.floaters[2].x += 30; world.floaters[2].y -= 6;
+  world.floaters[3].x += 52; world.floaters[3].y -= 26;
+  world.burst(tileCenterX(warlord.x), tileCenterY(warlord.y) - 30, '#ff9a3c', 18, 120);
+  world.burst(tileCenterX(brute.x), tileCenterY(brute.y) - 24, '#ffd97a', 10, 90);
 
-  return finish(world, {
-    time: 21.7,
-    hover: { x: 11, y: 4 },
-    hasMoved: true,
-    log: [
-      'Slinger misses Warden — forest cover!',
-      'Pyre Mage hits Warlord for 10.',
-      'Emberfall splashes Brute for 5.',
-      'Emberfall splashes Raider for 5.',
-    ],
-  });
+  world.addLog('Pyre Mage hits Warlord for 10.');
+  world.addLog('Emberfall splashes Brute for 5.');
+  world.addLog('Slinger misses Longbow — forest cover!');
+  warmUp(world, 5);
 }
 
-// Boon draft after Map 1: bright cards over the quiet village, the
-// whole party standing in the foreground with HP showing.
+// Boon: the village is quiet, the party stands at ease, and three
+// gifts wait in a panel that leaves the board breathing around it.
 function shotBoon(world) {
-  world.loadMap(0);
-  world.round = 5;
-  const warden = place(byCls(world, 'warden'), 2, 8, 24);
-  const longbow = place(byCls(world, 'longbow'), 4, 8, 15);
-  const pyre = place(byCls(world, 'pyre'), 7, 8, 12);
-  const mender = place(byCls(world, 'mender'), 9, 8, 18);
-  const rider = place(byCls(world, 'rider'), 12, 8, 20);
+  stage(world, 0, 4, 1.7);
+  place(world, 'warden', 4, 7, 24);
+  place(world, 'longbow', 1, 2, 18);
+  place(world, 'pyre', 7, 8, 11);
+  place(world, 'mender', 2, 6, 16);
+  const rider = place(world, 'rider', 11, 7, 19);
   for (const u of world.units) {
-    if (u.side === 'enemy') { u.alive = false; u.hp = 0; }
+    if (u.side === 'enemy') u.alive = false;
   }
-  arrangeOrder(world, [warden, longbow, pyre, mender, rider], warden, []);
-  world.boonChoices = ['vigor', 'edge', 'aim']
-    .map(id => BOONS.find(b => b.id === id));
+  activate(world, rider, []);
+  world.screen = 'boon';
+  world.boonChoices = [BOONS[0], BOONS[1], BOONS[4]];
   world.hoverCard = 1;
-  world.floaters = [];
-  world.particles = [];
-  world.projectiles = [];
-
-  return finish(world, {
-    screen: 'boon',
-    time: 9.3,
-    hover: { x: 4, y: 2 },
-    hasMoved: true,
-    log: [
-      'Ember Village — Rout all raiders.',
-      'All raiders routed!',
-      'Choose a boon before the bridge.',
-    ],
-  });
+  world.addLog('The last raider falls!');
+  world.addLog('Ember Village is safe.');
+  warmUp(world, 4);
 }
 
-export function setupShot(world, shot) {
-  if (shot === 'battle') return shotBattle(world);
-  if (shot === 'village') return shotVillage(world);
-  if (shot === 'keep') return shotKeep(world);
-  if (shot === 'boon') return shotBoon(world);
+export function setupShot(world, name) {
+  if (name === 'battle') { shotBattle(world); return true; }
+  if (name === 'village') { shotVillage(world); return true; }
+  if (name === 'keep') { shotKeep(world); return true; }
+  if (name === 'boon') { shotBoon(world); return true; }
   return false;
 }
